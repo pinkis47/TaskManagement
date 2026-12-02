@@ -15,6 +15,9 @@ public sealed class JwtOptions
     public string Audience { get; set; } = string.Empty;
     public string SigningKey { get; set; } = string.Empty;
     public int ExpirationMinutes { get; set; } = 60;
+    public bool IsValid => !string.IsNullOrWhiteSpace(Issuer) && !string.IsNullOrWhiteSpace(Audience)
+        && !string.IsNullOrWhiteSpace(SigningKey) && Encoding.UTF8.GetByteCount(SigningKey) >= 32
+        && ExpirationMinutes is > 0 and <= 1440;
 }
 
 public sealed class JwtTokenService(IOptions<JwtOptions> options) : ITokenService

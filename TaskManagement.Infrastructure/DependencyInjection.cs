@@ -11,9 +11,13 @@ public static class DependencyInjection
 {
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration, bool useInMemoryDatabase = false)
     {
-        if (useInMemoryDatabase || string.Equals(configuration["Database:Provider"], "InMemory", StringComparison.OrdinalIgnoreCase))
+        if (useInMemoryDatabase)
         {
             services.AddDbContext<TaskManagementDbContext>(options => options.UseInMemoryDatabase(configuration["Database:Name"] ?? "TaskManagementTests"));
+        }
+        else if (string.Equals(configuration["Database:Provider"], "InMemory", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException("The InMemory database provider is only supported by the Testing environment.");
         }
         else
         {

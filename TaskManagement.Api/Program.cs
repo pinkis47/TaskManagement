@@ -1,12 +1,15 @@
 using System.Text;
 using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using TaskManagement.Api.Middleware;
 using TaskManagement.Application;
 using TaskManagement.Application.DTOs;
+using TaskManagement.Application.Interfaces;
 using TaskManagement.Infrastructure;
 using TaskManagement.Infrastructure.Persistence;
 using TaskManagement.Infrastructure.Security;
@@ -14,6 +17,18 @@ using TaskManagement.Infrastructure.Security;
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration, builder.Environment.IsEnvironment("Testing"));
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.OnRejected = async (context, cancellationToken) =>
+    {
+        context.HttpContext.Response.ContentType = "application/json";
+        await context.HttpContext.Response.WriteAsJsonAsync(ApiResponse<object>.Fail("Too many authentication attempts. Try again later."), cancellationToken);
+    };
+    options.AddPolicy("auth", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0, AutoReplenishment = true }));
+});
 builder.Services.AddControllers().ConfigureApiBehaviorOptions(options =>
 {
     options.InvalidModelStateResponseFactory = context =>
@@ -40,12 +55,8 @@ builder.Services.AddSwaggerGen(options =>
 });
 
 var jwt = builder.Configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>() ?? new JwtOptions();
-if (string.IsNullOrWhiteSpace(jwt.Issuer) || string.IsNullOrWhiteSpace(jwt.Audience) || string.IsNullOrWhiteSpace(jwt.SigningKey) || Encoding.UTF8.GetByteCount(jwt.SigningKey) < 32 || jwt.ExpirationMinutes is <= 0 or > 1440)
-    throw new InvalidOperationException("Configure JWT issuer, audience, a signing key of at least 32 bytes, and an expiration between 1 and 1440 minutes.");
-builder.Services.AddOptions<JwtOptions>()
-    .Bind(builder.Configuration.GetSection(JwtOptions.SectionName))
-    .Validate(options => !string.IsNullOrWhiteSpace(options.Issuer) && !string.IsNullOrWhiteSpace(options.Audience) && Encoding.UTF8.GetByteCount(options.SigningKey) >= 32 && options.ExpirationMinutes is > 0 and <= 1440, "JWT issuer, audience, a signing key of at least 32 bytes, and a valid expiration are required.")
-    .ValidateOnStart();
+builder.Services.AddOptions<JwtOptions>().Bind(builder.Configuration.GetSection(JwtOptions.SectionName));
+if (!jwt.IsValid) throw new InvalidOperationException("Configure valid JWT issuer, audience, signing key, and expiration settings.");
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
 {
     options.TokenValidationParameters = new TokenValidationParameters
@@ -53,7 +64,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
         ValidateIssuer = true, ValidIssuer = jwt.Issuer,
         ValidateAudience = true, ValidAudience = jwt.Audience,
         ValidateIssuerSigningKey = true, IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwt.SigningKey)),
-        ValidateLifetime = true, ClockSkew = TimeSpan.FromSeconds(30)
+        ValidateLifetime = true, ValidAlgorithms = [SecurityAlgorithms.HmacSha256], ClockSkew = TimeSpan.FromSeconds(30)
     };
     options.Events = new JwtBearerEvents
     {
@@ -86,15 +97,22 @@ app.UseMiddleware<ExceptionHandlingMiddleware>();
 app.UseHttpsRedirection();
 app.UseCors();
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseAuthorization();
 app.MapControllers();
 
-await using (var scope = app.Services.CreateAsyncScope())
+if (app.Environment.IsEnvironment("Testing"))
 {
+    await using var scope = app.Services.CreateAsyncScope();
+    await scope.ServiceProvider.GetRequiredService<TaskManagementDbContext>().Database.EnsureCreatedAsync();
+}
+else if (app.Environment.IsDevelopment() && builder.Configuration.GetValue<bool>("Database:ApplyMigrationsAtStartup"))
+{
+    await using var scope = app.Services.CreateAsyncScope();
     var db = scope.ServiceProvider.GetRequiredService<TaskManagementDbContext>();
-    if (db.Database.IsRelational()) await db.Database.MigrateAsync();
-    else await db.Database.EnsureCreatedAsync();
-    await DatabaseSeeder.SeedAsync(db, scope.ServiceProvider.GetRequiredService<Pbkdf2PasswordService>());
+    await db.Database.MigrateAsync();
+    if (builder.Configuration.GetValue<bool>("DemoSeed:Enabled"))
+        await DatabaseSeeder.SeedAsync(db, scope.ServiceProvider.GetRequiredService<IPasswordService>());
 }
 
 app.Run();

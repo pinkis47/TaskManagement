@@ -20,13 +20,13 @@ public sealed class TaskServiceTests
     private readonly IMapper _mapper = new MapperConfiguration(config => config.AddProfile<TaskMappingProfile>(), NullLoggerFactory.Instance).CreateMapper();
     private readonly TaskService _service;
 
-    public TaskServiceTests() => _service = new TaskService(_repository.Object, _mapper, new CreateTaskValidator(), new UpdateTaskValidator());
+    public TaskServiceTests() => _service = new TaskService(_repository.Object, _mapper, new CreateTaskValidator(TimeProvider.System), new UpdateTaskValidator(TimeProvider.System), TimeProvider.System);
 
     [Fact]
     public async Task CreateAsync_persists_task_for_authenticated_user()
     {
         var userId = Guid.NewGuid();
-        var dueDate = DateTimeOffset.UtcNow.AddDays(1);
+        var dueDate = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(1);
         _repository.Setup(x => x.AddAsync(It.IsAny<TaskItem>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
         _repository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
 
@@ -40,7 +40,7 @@ public sealed class TaskServiceTests
     [Fact]
     public async Task CreateAsync_rejects_invalid_input()
     {
-        var request = new CreateTaskRequest("", null, TaskStatus.Pending, DateTimeOffset.UtcNow.AddDays(1));
+        var request = new CreateTaskRequest("", null, TaskStatus.Pending, DateOnly.FromDateTime(DateTime.UtcNow).AddDays(1));
         var act = () => _service.CreateAsync(request, Guid.NewGuid(), CancellationToken.None);
         await act.Should().ThrowAsync<ValidationException>();
         _repository.Verify(x => x.AddAsync(It.IsAny<TaskItem>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -60,7 +60,7 @@ public sealed class TaskServiceTests
     public async Task DeleteAsync_removes_only_the_users_task()
     {
         var userId = Guid.NewGuid();
-        var task = new TaskItem("Owned", null, TaskStatus.Pending, DateTimeOffset.UtcNow.AddDays(1), userId, DateTimeOffset.UtcNow);
+        var task = new TaskItem("Owned", null, TaskStatus.Pending, DateOnly.FromDateTime(DateTime.UtcNow).AddDays(1), userId, DateTimeOffset.UtcNow);
         _repository.Setup(x => x.GetForUserAsync(task.Id, userId, It.IsAny<CancellationToken>())).ReturnsAsync(task);
         _repository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
 

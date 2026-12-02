@@ -1,10 +1,11 @@
+using TaskManagement.Application.DTOs;
 using TaskManagement.Domain.Entities;
 
 namespace TaskManagement.Application.Interfaces;
 
 public interface ITaskRepository
 {
-    Task<IReadOnlyList<TaskItem>> GetAllForUserAsync(Guid userId, CancellationToken cancellationToken);
+    Task<TaskPageResponse<TaskItem>> GetAllForUserAsync(Guid userId, int page, int pageSize, CancellationToken cancellationToken);
     Task<TaskItem?> GetForUserAsync(Guid taskId, Guid userId, CancellationToken cancellationToken);
     Task AddAsync(TaskItem task, CancellationToken cancellationToken);
     void Remove(TaskItem task);

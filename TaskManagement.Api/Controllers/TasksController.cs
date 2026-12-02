@@ -12,10 +12,12 @@ namespace TaskManagement.Api.Controllers;
 public sealed class TasksController(ITaskService tasks) : ControllerBase
 {
     [HttpGet]
-    public async Task<ActionResult<ApiResponse<IReadOnlyList<TaskResponse>>>> GetAll(CancellationToken cancellationToken)
+    public async Task<ActionResult<ApiResponse<TaskPageResponse<TaskResponse>>>> GetAll([FromQuery] int page = 1, [FromQuery] int pageSize = 20, CancellationToken cancellationToken = default)
     {
-        var result = await tasks.GetAllAsync(CurrentUserId(), cancellationToken);
-        return Ok(ApiResponse<IReadOnlyList<TaskResponse>>.Ok(result));
+        if (page < 1 || pageSize is < 1 or > 100 || (long)(page - 1) * pageSize > int.MaxValue)
+            return BadRequest(ApiResponse<object>.Fail("Page must be at least 1 and pageSize must be between 1 and 100."));
+        var result = await tasks.GetAllAsync(CurrentUserId(), page, pageSize, cancellationToken);
+        return Ok(ApiResponse<TaskPageResponse<TaskResponse>>.Ok(result));
     }
 
     [HttpGet("{id:guid}")]

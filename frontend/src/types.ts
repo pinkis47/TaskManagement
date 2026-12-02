@@ -11,6 +11,13 @@ export interface Task {
   updatedAt: string
 }
 
+export interface TaskPage {
+  items: Task[]
+  page: number
+  pageSize: number
+  totalCount: number
+}
+
 export interface User {
   id: string
   email: string

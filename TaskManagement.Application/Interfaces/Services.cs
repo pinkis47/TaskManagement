@@ -4,7 +4,7 @@ namespace TaskManagement.Application.Interfaces;
 
 public interface ITaskService
 {
-    Task<IReadOnlyList<TaskResponse>> GetAllAsync(Guid userId, CancellationToken cancellationToken);
+    Task<TaskPageResponse<TaskResponse>> GetAllAsync(Guid userId, int page, int pageSize, CancellationToken cancellationToken);
     Task<TaskResponse> GetByIdAsync(Guid id, Guid userId, CancellationToken cancellationToken);
     Task<TaskResponse> CreateAsync(CreateTaskRequest request, Guid userId, CancellationToken cancellationToken);
     Task<TaskResponse> UpdateAsync(Guid id, UpdateTaskRequest request, Guid userId, CancellationToken cancellationToken);

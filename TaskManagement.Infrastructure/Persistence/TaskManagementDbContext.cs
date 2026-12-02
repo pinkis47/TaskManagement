@@ -26,6 +26,7 @@ public sealed class TaskManagementDbContext(DbContextOptions<TaskManagementDbCon
             entity.Property(x => x.Title).HasMaxLength(100).IsRequired();
             entity.Property(x => x.Description).HasMaxLength(1000);
             entity.Property(x => x.Status).HasConversion<string>().HasMaxLength(20).IsRequired();
+            entity.Property(x => x.DueDate).HasColumnType("date");
             entity.HasIndex(x => new { x.UserId, x.DueDate });
         });
     }
